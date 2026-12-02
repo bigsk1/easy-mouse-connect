@@ -446,6 +446,18 @@
     try { await invoke('reconnect'); await refresh(); toast('Reconnect requested.'); }
     catch (error) { toast(errorText(error), true); }
   });
+  $('restart-local-input').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    if (!ready || button.disabled || $('input-recovery-hint').hidden) return;
+    button.disabled = true;
+    try {
+      await invoke('restart_for_local_input');
+    } catch (error) {
+      button.disabled = false;
+      await refresh();
+      toast(errorText(error), true);
+    }
+  });
   $('forget-button').addEventListener('click', async () => {
     // Forgetting revokes the saved trust and is reversible through a new invitation.
     try { await invoke('forget_peer'); selectedPath = ''; selectedName = ''; await refresh(); toast('Device forgotten. A new pairing code is required to pair again.'); }

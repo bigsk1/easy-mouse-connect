@@ -2,7 +2,7 @@
 
 Share a mouse and keyboard between two Windows PCs over an authenticated, encrypted connection. Easy Mouse Connect uses Rust for networking and native input, with Tauri 2 and a small HTML/CSS/JavaScript settings interface.
 
-**Current version: 0.4.1 — Windows 11 x64 preview.** [Downloads](https://github.com/bigsk1/easy-mouse-connect/releases) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
+**Current release: 0.4.3 for Windows 11 x64.** [Downloads](https://github.com/bigsk1/easy-mouse-connect/releases) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
 ![Easy Mouse Connect settings interface](docs/images/desktop-preview.png)
 
@@ -27,7 +27,7 @@ Input capture, encryption and networking stay in Rust. Mouse events do not pass 
 
 ## Install and pair
 
-Use the same version on both PCs. **0.4.0 and 0.4.1 use the `EMC02` wire version and do not connect to 0.3.7.** Version 0.4.1 retains 0.4.0 wire compatibility; install the same 0.4.1 build on both PCs for the updated clipboard behavior. Existing paired identities are retained. Choose the Windows x64 preview in [GitHub Releases](https://github.com/bigsk1/easy-mouse-connect/releases) and download `EasyMouseConnect-<version>-preview-setup.exe` or `easy-mouse-connect.exe`, plus `START-HERE.txt`. The release also contains a sanitized source ZIP and `SHA256SUMS.txt`; [release instructions](docs/releases.md) explain the files and checksum check. If no preview is published, [build from source](#build-from-source).
+Install the same release on both PCs. Download `EasyMouseConnect-0.4.3-preview-setup.exe` or the portable `easy-mouse-connect.exe` from GitHub Releases. The release includes `START-HERE.txt`, a sanitized source ZIP and `SHA256SUMS.txt`. [GitHub Releases](https://github.com/bigsk1/easy-mouse-connect/releases) · [Download and checksum instructions](docs/releases.md)
 
 The preview installer is per-user and uses the **Easy Mouse Connect Preview** installation entry. Microsoft Edge [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) is required; Rust and Node are needed only when building from source. Preview packages are unsigned, so Windows may show a publisher or reputation warning.
 
@@ -68,13 +68,15 @@ On **Devices → Preferences**, enable **Keep the other PC awake** on both PCs t
 
 ## Update or uninstall
 
-Quit both tray apps before installing an update, then use the same version on both PCs. Keep `%LOCALAPPDATA%\EasyMouseConnect\identity.dat`: versions 0.2.0 through 0.4.1 preserve the version-1 identity/settings format and established paired peers. Versions 0.4.0 and 0.4.1 share `EMC02`, while 0.3.7 uses the older wire version. Use the same 0.4.1 build on both PCs for the fixes; retaining identities does not bridge different wire versions. **Do not forget a working peer just to upgrade.** Update both PCs before creating a new pairing.
+Quit both tray apps before updating and install the same version on both PCs. Keep each PC's own `%LOCALAPPDATA%\EasyMouseConnect\identity.dat` and existing pairing. Versions 0.2.0 through 0.4.3 use the same identity format. Versions 0.4.0 through 0.4.3 share the `EMC02` wire format. If upgrading from 0.3.7, update both PCs together.
 
 Uninstall through **Windows Settings → Apps → Installed apps**, using **Easy Mouse Connect** or **Easy Mouse Connect Preview** for the small preview installer. Its Start menu also has an uninstall entry. Quit the tray app first. Uninstall removes the installed app, shortcuts and registration while preserving identities/settings, diagnostics, received files and cached clipboard images. The portable executable creates no uninstall entry.
 
 ## Diagnostics and support
 
 Open **Diagnostics** for routing state, connection checks and aggregate input/processing counters. Network round-trip time does not measure end-to-end input latency.
+
+After Windows sign-in, the app checks for eligible keys or mouse buttons whose release occurred while the sign-in screen was active. If the **Input needs a local release** banner persists with all controls released, export diagnostics and choose **Restart app** in the banner to reopen the app with your saved pairing. [Input troubleshooting](docs/troubleshooting.md)
 
 Logs are stored in `%LOCALAPPDATA%\EasyMouseConnect\logs` as `emc.log`, `emc.1.log` and `emc.2.log`, at most **2 MiB each / 6 MiB total**. Records contain typed operational events and failure categories. They exclude raw keys/input, typed text, clipboard/file contents, credentials, file names/paths, peer IPs and device names.
 
@@ -86,11 +88,7 @@ For ordinary bugs, use [GitHub issues](https://github.com/bigsk1/easy-mouse-conn
 
 Windows 11 x64 is the supported desktop target. The two PCs do not need identical Windows feature versions or build numbers. Record `winver` results when reporting a problem: Windows updates, input drivers, display scaling and WebView2 can affect behavior. The [acceptance guide](docs/manual-testing.md) distinguishes the supported target from configurations actually tested.
 
-A locally built 0.4.1 preview has a maintainer report of approximately half a day of use on two PCs, behaving as expected. One keyboard interruption recovered after reselecting the keyboard's Bluetooth host; its cause is unconfirmed. The report does not establish every image format, policy/fault case or hardware configuration. GitHub installers are separate CI-produced bytes; their download/install smoke check is recorded separately from that local-build report. See the [0.4.1 acceptance record](docs/manual-testing.md#confirmed-041-local-build-use).
-
-The published 0.3.7 GitHub preview has reported two-PC confirmation for screen crossing, typing, rapid scrolling, very fast mouse movement, basic file transfer and remote-to-local text clipboard sharing through both context-menu Copy and Ctrl+C. These observations remain specific to that published 0.3.7 build. The full acceptance matrix remains incomplete. See the [confirmed cases](docs/manual-testing.md#confirmed-037-release-checks) and [release verification status](docs/releases.md#verification-status) for the scope and remaining checks.
-
-The local 0.4.0 preview has a separate limited report that Snipping Tool copies paste into Explorer in both directions. It does not establish Explorer image-file copy or repeated cross-kind reliability. See the [0.4.0 image-copy checks](docs/manual-testing.md#confirmed-040-image-copy-checks); these observations do not pass 0.4.1.
+The maintainer confirmed that crossing works after sleep on the tested local 0.4.3 preview, with no recurring local release banner in that setup. The acceptance guide records this check and earlier input, clipboard and file-transfer results by version. [Sleep and wake result](docs/manual-testing.md#confirmed-043-sleep-and-wake-check) · [Release verification status](docs/releases.md#verification-status)
 
 Pair only PCs you trust: input sharing grants control of your signed-in desktop. An [AI-assisted source review](docs/security-review.md) identified two policy issues fixed in 0.3.7. It is not an independent professional audit or a guarantee that all vulnerabilities have been excluded. [SECURITY.md](SECURITY.md) describes authentication, data protection, trust boundaries and private reporting.
 

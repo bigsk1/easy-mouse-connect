@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.3
+
+- Recover tracked key and mouse-button releases missed during Windows sign-in. After the normal desktop has been active for at least 300 ms, the app can clear an eligible hold if Windows reports that the control is up.
+
+- Add **Restart app** to the local release banner for cases where crossing remains blocked after wake. The app reopens on the affected PC with its saved pairing and settings.
+- Skip missed reconnect, heartbeat, transfer-expiry, and clipboard checks after a long sleep.
+- Include aggregate held-input counts at suspend and resume in diagnostic exports.
+
+This release includes the fixes from the unpublished 0.4.2 test preview. The maintainer confirmed crossing after sleep on the local 0.4.3 preview with no recurring local release banner in that setup. [Sleep and wake test record](docs/manual-testing.md#confirmed-043-sleep-and-wake-check)
+
 ## 0.4.1 — clipboard and desktop sharing preview
 
 - Support copying one local PNG, JPEG or static WebP file from Explorer through the independent image clipboard permission. Bound source files to 16 MiB, retain the 16 MiB PNG/64 MiB RGBA/16,384-pixel limits and convert to a generated PNG without preserving the source filename/format or adding another prompt. Folders, multiple-file selections, UNC and mapped network files remain unsupported; original-file transfer still uses explicit **Send file** and recipient approval.

@@ -66,6 +66,10 @@ If a Bluetooth keyboard stops responding, first confirm its selected host matche
 
 The app protects physically held keys/buttons. After a device switch or secure-desktop transition, the window/tray may ask for a local release. Release the actual control; if its UP was missed, press and release the affected modifier or mouse button locally. Another device's same-key hold must remain protected. A cleanup keyup alone does not reclaim remote control; a genuine physical keydown does.
 
+Starting with version 0.4.3, Easy Mouse Connect waits for the normal desktop to settle before checking for key and mouse-button releases missed at Windows sign-in. If the banner stays up, try pressing and releasing the original control on the same keyboard or mouse.
+
+If the banner remains even though all keys and buttons are released and the PCs are connected, export a diagnostic ZIP from the affected PC. Click **Restart app** in the banner (0.4.2 or later). Easy Mouse Connect closes and reopens on this PC using the saved pairing and settings. Sharing is briefly interrupted and an active transfer may be cancelled. **Reconnect** checks the peer connection and **Refresh status** updates the display.
+
 Contributing, held, unknown or ambiguous device removal can release routing. A known unused secondary device may be ignored. The mere presence of a laptop keyboard is not input. Physical receiver mouse movement reclaims after eight relative hardware units of net displacement within 200 ms; these units are not screen pixels. Physical buttons/wheel and keydown still reclaim immediately.
 
 Inspect hook-delivery suspicions, recoveries and failures. Hook-installed flags describe the last installation result, not proof of current delivery. Raw-registration repair counts describe a separate failure path. For another application's shortcut problem, **Quit** is the stronger isolation test: pausing sharing leaves hooks installed. Exit other input-sharing utilities during an isolated test so competing capture paths do not obscure the result.

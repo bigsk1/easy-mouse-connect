@@ -481,6 +481,48 @@ async fn immediate_shutdown_releases_listener_without_task_startup_race() {
 }
 
 #[tokio::test]
+async fn restart_preparation_waits_until_the_original_port_can_be_rebound() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Engine::start_at(
+        root.path().join("profile"),
+        root.path().join("downloads"),
+        "127.0.0.1:0".parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    let address = engine.listen_address();
+    let ipv6_address = match TcpListener::bind("[::1]:0").await {
+        Ok(listener) => {
+            let address = listener.local_addr().unwrap();
+            engine.spawn_listener(listener);
+            Some(address)
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
+            ) =>
+        {
+            None
+        }
+        Err(error) => panic!("unexpected IPv6 bind failure: {error}"),
+    };
+    assert_eq!(
+        engine.0.listeners.receiver_count(),
+        1 + usize::from(ipv6_address.is_some())
+    );
+    engine.prepare_restart().await.unwrap();
+    assert_eq!(engine.0.listeners.receiver_count(), 0);
+    let replacement = TcpListener::bind(address).await.unwrap();
+    assert_eq!(replacement.local_addr().unwrap(), address);
+    if let Some(address) = ipv6_address {
+        let replacement = TcpListener::bind(address).await.unwrap();
+        assert_eq!(replacement.local_addr().unwrap(), address);
+    }
+    assert!(engine.prepare_restart().await.is_err());
+}
+
+#[tokio::test]
 async fn receiving_rejects_unsolicited_data_and_bad_hash_cleans_partial_file() {
     let f = fixture().await;
     enable_files(&f.a);

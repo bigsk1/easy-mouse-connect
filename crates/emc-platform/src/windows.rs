@@ -4,7 +4,7 @@ use super::{
     injection_state::key_admissible,
     input_commit::check_deadline,
     input_pump::{WakeGate, WorkSlice},
-    keyboard_state::{normalize_raw_key, LocalInputState},
+    keyboard_state::{normalize_raw_key, LocalInputState, PhysicalInput},
     motion::MotionBatch,
     native_health::{DeviceLedger, HookDelivery, ReclaimMotion},
     raw_health::RawCaptureHealth,
@@ -782,6 +782,23 @@ unsafe extern "system" fn raw_proc(
         // WM_INPUT, even though most packets arrive through INPUTSINK.
         return DefWindowProcW(window, message, wparam, lparam);
     }
+    if message == WM_POWERBROADCAST
+        && matches!(wparam as u32, PBT_APMSUSPEND | PBT_APMRESUMEAUTOMATIC)
+    {
+        HOOK.with(|cell| {
+            if let Ok(guard) = cell.try_borrow() {
+                if let Some(state) = guard.as_ref() {
+                    let (keys, buttons) = state.physical_counts();
+                    if wparam as u32 == PBT_APMSUSPEND {
+                        state.shared.stats.record_suspend_holds(keys + buttons);
+                    } else {
+                        state.shared.stats.record_resume_holds(keys + buttons);
+                    }
+                }
+            }
+        });
+        return 1;
+    }
     if matches!(
         message,
         WM_DISPLAYCHANGE | WM_DEVICECHANGE | WM_INPUT_DEVICE_CHANGE
@@ -1134,11 +1151,14 @@ impl HookState {
             self.maintenance();
         }
     }
-    fn sync_physical_counts(&self) {
-        let (key_count, button_count) = self.physical.union_counts(
+    fn physical_counts(&self) -> (usize, usize) {
+        self.physical.union_counts(
             |vk| self.devices.has_key(vk),
             |index| self.devices.has_button(index),
-        );
+        )
+    }
+    fn sync_physical_counts(&self) {
+        let (key_count, button_count) = self.physical_counts();
         self.shared
             .stats
             .held_physical_keys
@@ -1165,25 +1185,44 @@ impl HookState {
         );
     }
 
-    fn reconcile_local_physical_state(&mut self) {
-        let sending = self.shared.remote.load(Ordering::Acquire);
-        let injected_held =
-            !self.held_keys.is_empty() || self.held_buttons.iter().any(|held| *held);
-        let pruned = self
-            .physical
-            .reconcile(sending, self.receiving, injected_held, |vk| {
-                // GetAsyncKeyState runs in timer maintenance, never inside a hook.
-                // Only its high bit is meaningful here; the low bit is unreliable.
-                unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
-            });
-        self.shared
-            .stats
-            .stale_keys_reconciled
-            .fetch_add(pruned.keys as u64, Ordering::Relaxed);
-        self.shared
-            .stats
-            .stale_buttons_reconciled
-            .fetch_add(pruned.buttons as u64, Ordering::Relaxed);
+    fn reconcile_local_physical_state(&mut self, now: Instant) {
+        if !self.input_desktop_available || self.devices.desktop_settling(now) {
+            return;
+        }
+        let receiving_or_in_flight = self.receiving || self.pending.is_some();
+        let mirror_held = !self.held_keys.is_empty() || self.held_buttons.iter().any(|held| *held);
+        let injector = self.injector.as_ref();
+        let injected_held = || {
+            mirror_held || injector.is_some_and(|injector| injector.busy() || injector.has_held())
+        };
+        // Query only in maintenance. The high bit reports down; the low bit
+        // has no reliable ownership or age information.
+        let is_down = |vk| {
+            // SAFETY: The normalized virtual key is a scalar. This call retains no data.
+            unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
+        };
+        let can_sample = || {
+            !self.shared.remote.load(Ordering::Acquire)
+                && !receiving_or_in_flight
+                && !injected_held()
+                && on_input_desktop(&self.desktop_name)
+        };
+        let missed_release =
+            self.devices
+                .reconcile_desktop_holds(&mut self.physical, now, can_sample, is_down);
+        let pruned = if self.physical.any_held() && can_sample() {
+            self.physical.reconcile(false, false, false, is_down)
+        } else {
+            Default::default()
+        };
+        self.shared.stats.stale_keys_reconciled.fetch_add(
+            (pruned.keys + missed_release.keys) as u64,
+            Ordering::Relaxed,
+        );
+        self.shared.stats.stale_buttons_reconciled.fetch_add(
+            (pruned.buttons + missed_release.buttons) as u64,
+            Ordering::Relaxed,
+        );
         self.sync_physical_counts();
     }
 
@@ -1272,6 +1311,13 @@ impl HookState {
         }
     }
     fn publish_desktop(&mut self, available: bool) {
+        if available != self.input_desktop_available {
+            if available {
+                self.devices.desktop_returned(Instant::now());
+            } else {
+                self.devices.desktop_lost();
+            }
+        }
         self.input_desktop_available = available;
         self.shared
             .input_desktop_available
@@ -1876,10 +1922,6 @@ impl HookState {
         if self.registration_audit.due(Instant::now()) {
             self.audit_raw_registration();
         }
-        if Instant::now() >= self.next_physical_check {
-            self.next_physical_check = Instant::now() + Duration::from_millis(100);
-            self.reconcile_local_physical_state();
-        }
         if self.shared.remote.load(Ordering::Acquire) {
             if self.raw_health.stalled(Instant::now()) {
                 self.shared
@@ -1912,6 +1954,11 @@ impl HookState {
                     self.registration_audit.request_check(Instant::now());
                 }
             }
+        }
+        let now = Instant::now();
+        if now >= self.next_physical_check {
+            self.next_physical_check = now + Duration::from_millis(100);
+            self.reconcile_local_physical_state(now);
         }
         if self.receiving {
             let mut point: POINT = unsafe { zeroed() };
@@ -2318,6 +2365,9 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
         };
         if let Some((button, down)) = button {
             let index = button_index(button);
+            state
+                .devices
+                .cancel_desktop_hold(PhysicalInput::Button(index));
             let remaining = !down
                 && state
                     .devices
@@ -2379,6 +2429,7 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
             .hook_key_events
             .fetch_add(1, Ordering::Relaxed);
         let remaining = !down && state.devices.keep_key_hold(vk, event.time, Instant::now());
+        state.devices.cancel_desktop_hold(PhysicalInput::Key(vk));
         let update = state.physical.key_with_remaining_hold(
             vk,
             down,

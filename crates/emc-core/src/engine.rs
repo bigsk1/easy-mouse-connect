@@ -133,6 +133,7 @@ struct Inner {
     dialing: AsyncMutex<()>,
     bulk_dialing: Arc<AsyncMutex<()>>,
     stop: watch::Sender<bool>,
+    listeners: watch::Sender<()>,
     address: SocketAddr,
 }
 #[derive(Clone)]
@@ -357,20 +358,15 @@ impl Engine {
             dialing: AsyncMutex::new(()),
             bulk_dialing: Arc::new(AsyncMutex::new(())),
             stop,
+            listeners: watch::channel(()).0,
             address,
         }));
         engine.0.diagnostics.record(EventCode::EngineStarted);
-        let e = engine.clone();
-        tokio::spawn(async move {
-            e.listen(listener).await;
-        });
+        engine.spawn_listener(listener);
         // IPv6 is a separate listener: accept either family without any subnet comparison.
         if address.ip().is_unspecified() && address.is_ipv4() {
             if let Ok(listener) = TcpListener::bind(format!("[::]:{}", address.port())).await {
-                let e = engine.clone();
-                tokio::spawn(async move {
-                    e.listen(listener).await;
-                });
+                engine.spawn_listener(listener);
             }
         }
         let e = engine.clone();
@@ -815,14 +811,32 @@ impl Engine {
         }
     }
     pub fn shutdown(&self) {
+        self.shutdown_once();
+    }
+
+    fn shutdown_once(&self) -> bool {
         if self.0.stop.send_replace(true) {
-            return;
+            return false;
         }
         self.disconnect(EventCode::EngineStopped);
         // Tauri exits the process directly, so normal Quit cannot depend on a
         // background thread's Drop to drain records. No engine/native lock is
         // held here, and the maximum shutdown wait is bounded.
         self.0.diagnostics.flush_timeout(Duration::from_millis(250));
+        true
+    }
+
+    /// Stop sharing and wait for the listening sockets to close before relaunch.
+    pub async fn prepare_restart(&self) -> Result<()> {
+        let engine = self.clone();
+        let started = tokio::task::spawn_blocking(move || engine.shutdown_once())
+            .await
+            .context("Could not stop the sharing engine")?;
+        ensure!(started, "The sharing engine is already stopping");
+        timeout(Duration::from_secs(1), self.0.listeners.closed())
+            .await
+            .context("The listening sockets did not close in time. Quit the app from the tray and reopen it.")?;
+        Ok(())
     }
 
     pub async fn pair_device(&self, address: String, invitation: String) -> Result<()> {
@@ -925,6 +939,17 @@ impl Engine {
         s.invitation = None;
         Ok(())
     }
+    fn spawn_listener(&self, listener: TcpListener) {
+        // Subscribe before spawning so a shutdown can wait even if the task has
+        // not been polled yet. Drop the lease after listen drops the socket.
+        let lease = self.0.listeners.subscribe();
+        let engine = self.clone();
+        tokio::spawn(async move {
+            engine.listen(listener).await;
+            drop(lease);
+        });
+    }
+
     async fn listen(&self, listener: TcpListener) {
         let permits = Arc::new(Semaphore::new(8));
         let mut stop = self.0.stop.subscribe();
@@ -1247,6 +1272,7 @@ impl Engine {
     }
     async fn reconnect_loop(&self) {
         let mut tick = interval(Duration::from_secs(3));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut stop = self.0.stop.subscribe();
         loop {
             tokio::select! {_=stopped(&mut stop)=>break,_=tick.tick()=>{
@@ -1460,6 +1486,7 @@ impl Engine {
         });
         let mut stop = self.0.stop.subscribe();
         let mut tick = interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut pending_ping = None;
         let result = async {
             loop {
@@ -1671,6 +1698,7 @@ impl Engine {
         let (mut incoming, reader_task) = spawn_reader(channel.reader);
         let mut writer = channel.writer;
         let mut tick = interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let result=async {loop {tokio::select! {
             _=stopped(&mut stop)=>break,
             outgoing=rx.recv()=>{ensure!(self.state().bulk_generation==bulk_generation,"Bulk session superseded");let Some(message)=outgoing else {break};writer.send(&message).await?;},
@@ -2307,6 +2335,7 @@ impl Engine {
     }
     async fn clipboard_loop(&self) {
         let mut tick = interval(Duration::from_millis(350));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut stop = self.0.stop.subscribe();
         let mut previous = None;
         let mut previous_image = None;

@@ -94,6 +94,10 @@ pub struct InputDiagnostics {
     pub stale_buttons_reconciled: u64,
     pub held_physical_keys: u32,
     pub held_physical_buttons: u32,
+    /// Local keys and buttons tracked at the latest suspend message, if observed.
+    pub held_inputs_at_suspend: Option<u64>,
+    /// Local keys and buttons tracked at resume since the latest suspend, if observed.
+    pub held_inputs_at_resume: Option<u64>,
     pub device_input_resets: u64,
     pub native_key_reclaims: u64,
     pub key_up_reclaims_ignored: u64,

@@ -1,6 +1,23 @@
 //! Physical bookkeeping and local-only stale-state reconciliation.
 use std::collections::BTreeMap;
 
+const MOUSE_BUTTON_VKS: [u16; 5] = [1, 2, 4, 5, 6];
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PhysicalInput {
+    Key(u16),
+    Button(usize),
+}
+
+impl PhysicalInput {
+    pub fn vk(self) -> u16 {
+        match self {
+            Self::Key(vk) => vk,
+            Self::Button(index) => MOUSE_BUTTON_VKS[index],
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct LocalInputState {
     // True means a DOWN was swallowed by our hook. Windows' asynchronous state
@@ -136,6 +153,12 @@ impl LocalInputState {
     pub fn release_key(&mut self, vk: u16) {
         self.keys.remove(&vk);
     }
+    pub fn is_protected(&self, input: PhysicalInput) -> bool {
+        match input {
+            PhysicalInput::Key(vk) => self.keys.get(&vk).copied().unwrap_or(false),
+            PhysicalInput::Button(index) => self.protected_buttons[index],
+        }
+    }
     #[cfg(test)]
     pub fn clear(&mut self) {
         self.keys.clear();
@@ -160,7 +183,7 @@ impl LocalInputState {
         let old_keys = self.keys.len();
         self.keys.retain(|vk, protected| *protected || is_down(*vk));
         let mut buttons = 0;
-        for (index, (held, vk)) in self.buttons.iter_mut().zip([1, 2, 4, 5, 6]).enumerate() {
+        for (index, (held, vk)) in self.buttons.iter_mut().zip(MOUSE_BUTTON_VKS).enumerate() {
             if *held && !self.protected_buttons[index] && !is_down(vk) {
                 *held = false;
                 buttons += 1;

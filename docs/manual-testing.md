@@ -2,11 +2,11 @@
 
 Use this checklist to test a build on your own pair of Windows PCs or to verify a change before release. Record the build and environment, then exercise the features and recovery paths relevant to your setup. Advanced fault-injection cases belong in an isolated development fixture, not an installed paired session.
 
-**Current test status:** the retained local 0.4.1 preview has a limited maintainer report of approximately half a day of two-PC use behaving as expected. One keyboard interruption recovered after reselecting its Bluetooth host; the cause is unconfirmed. This local-build report and the separate CI-produced release installer smoke check have different scopes. The earlier local 0.4.0 has only the limited [Snipping Tool-to-Explorer image-copy confirmation](#confirmed-040-image-copy-checks) below. The published 0.3.7 GitHub preview has reported two-PC confirmation for screen crossing, typing, rapid scrolling, very fast mouse movement, basic app-based **Send file**, and remote-to-local text clipboard sharing. The [confirmed release checks](#confirmed-037-release-checks) describe exactly what is covered. Version 0.3.5 remains the preserved native-input comparison baseline; 0.3.7 has its own reported physical results. The full acceptance matrix remains incomplete.
+The latest maintainer report covers crossing after sleep and wake on the local 0.4.3 preview. Earlier results below cover ordinary 0.4.1 use, 0.4.0 Snipping Tool-to-Explorer image copy, and physical input, clipboard and file transfer on the published 0.3.7 build. Version 0.3.5 remains the native-input comparison baseline. [0.4.3 sleep and wake check](#confirmed-043-sleep-and-wake-check)
 
 Portable tests, browser fixtures and compilation complement these physical checks. Record each case actually exercised; a passed result on one setup or revision does not pass a different setup or later implementation. See [development and verification](development.md) for repeatable checks and [architecture](architecture.md) for the current input and session contracts.
 
-Use non-sensitive accounts/content for the initial run. Keep a local keyboard/mouse on each PC. Verify the local emergency shortcut before moving control remotely. Use the same application revision on both PCs and preserve redacted failure details. Versions 0.4.0 and 0.4.1 share the `EMC02` wire format and do not connect to 0.3.7. Use the same 0.4.1 build on both PCs for the clipboard fixes, while retaining existing identities/pairing.
+Use non-sensitive accounts/content for the initial run. Keep a local keyboard/mouse on each PC. Verify the local emergency shortcut before moving control remotely. Use the same application revision on both PCs and preserve redacted failure details. Versions 0.4.0 through 0.4.3 share the `EMC02` wire format. Upgrade both PCs together from 0.3.7 and retain the existing pairing.
 
 Before updating, fully Quit both processes from their tray menus; the window's X hides it instead of exiting. Install the same update on both PCs and preserve `%LOCALAPPDATA%\EasyMouseConnect\identity.dat`. An existing pairing should reconnect with its original pinned identity, without Forget device. Test fresh short-code pairing using separate clean test profiles when needed; never delete an established identity just to create a test case.
 
@@ -15,6 +15,12 @@ Before updating, fully Quit both processes from their tray menus; the window's X
 Windows 11 x64 is the desktop target; both PCs need not run the same feature version or cumulative build. Record each PC's Windows version/build from `winver`, app version, WebView2 version, mouse/keyboard connection and relevant display/DPI/network settings. These details help reproduce failures without requiring every monthly build combination to be tested before a preview.
 
 Two PCs are the minimum hardware setup, rather than the entire acceptance matrix. A representative preview check covers both directions, typing/modifiers and emergency release, fast/freewheel scrolling, the actual multi-monitor layout, Pause/Quit, reconnect after a network interruption or sleep/wake, and any enabled clipboard/file flow. Record broader edge cases below as passed, failed or untested. An automated Windows Server CI build is not a Windows 11 desktop acceptance result.
+
+## Confirmed 0.4.3 sleep and wake check
+
+Build under test: the retained local 0.4.3 preview on a paired Windows 11 setup. The maintainer reported that crossing works after waking and signing in, with no **Input needs a local release** banner after sleep. The report covers that wake recovery on this setup. The release download, broader device combinations and remaining checklist cases have their own acceptance checks.
+
+The retained local installer `EasyMouseConnect-0.4.3-preview-setup.exe` has SHA-256 `cf3b6ed57d31fd963ebe080a34d718710b6d4bb48d07de1ae3b3a800b7bb68b5`. Use the published release's `SHA256SUMS.txt` for its CI-built installer.
 
 ## Confirmed 0.3.7 release checks
 
@@ -161,6 +167,9 @@ Windows firewall profiles / scoped rule used:
 | Emergency release | During remote control, press Ctrl+Alt+Escape on controller | Local control returns without the network or UI responding |
 | Network loss | Unplug network or stop Tailscale during active use | Control recovers locally; both sides clear held input |
 | Reconnection | Restore network after a failure; repeat sleep/wake and app restart | Predictable trusted reconnect, no duplicate sessions or input loops |
+| Input released on the Windows sign-in screen (0.4.3) | On a PC where the desktop briefly appears after wake, press and hold a key before the sign-in screen takes over. Release it at sign-in, sign in, wait briefly, and try crossing. Repeat with a mouse button and then with a control still held after sign-in. | After the desktop returns and settles for at least 300 ms, a missed release can clear and crossing can resume without restarting. A control still held after sign-in continues to block crossing until its release. |
+| Held input after sleep | If crossing is blocked after wake, export diagnostics from the PC that shows the local release banner before restarting it. Compare `held_inputs_at_suspend`, `held_inputs_at_resume`, and the current held-key and held-button counts. | Snapshots show only local input totals. A zero means the app observed the event with no tracked holds. A null means there is no snapshot for that event. |
+| Restart after a stuck local release banner | After wake, with both PCs connected and all controls released, click **Restart app** on the PC still showing the banner. Repeat with each PC as the controller if the banner reproduces on both. | Exactly one replacement instance opens with the saved pairing, the engine starts without a port error, and crossing and typing work again |
 | Multiple monitors | Test displays left/above primary including negative coordinates | Pointer remains within valid desktop bounds and configured edge behavior is clear |
 | Monitor gaps and rows | Use staggered displays whose bounding-box center or row spans a gap; cross internal seams and exposed peer edges | No center warp, pointer placed on an actual monitor; only an exposed configured edge hands off |
 | Mixed DPI | Test 100%, 150% and 200% scaling across displays | No unexpected jumps, traps or unusable boundary regions |
