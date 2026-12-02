@@ -9,6 +9,7 @@ fn main() {
             "pair_device",
             "forget_peer",
             "reconnect",
+            "restart_for_local_input",
             "emergency_stop",
             "send_file",
             "respond_file",

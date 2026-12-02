@@ -1,5 +1,6 @@
 //! Bounded, content-free native recovery policies. Device handles stay local and
 //! ephemeral; neither identities nor individual events are exported.
+use crate::keyboard_state::{LocalInputState, PhysicalInput, Reconciled};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     time::{Duration, Instant},
@@ -7,6 +8,7 @@ use std::{
 
 const DELIVERY_WINDOW: Duration = Duration::from_millis(250);
 const MAX_DEVICES: usize = 64;
+const DESKTOP_RETURN_SETTLE: Duration = Duration::from_millis(300);
 
 /// Evidence of raw activity without LL callbacks is a suspicion, never proof
 /// Windows removed a hook. Coalesced packets need not have one callback each.
@@ -107,6 +109,8 @@ pub(crate) struct DeviceLedger {
     releases: VecDeque<(ReleasedInput, u32, Instant)>,
     key_holders: [u8; 256],
     button_holders: [u8; 5],
+    desktop_holds: BTreeMap<PhysicalInput, usize>,
+    desktop_reconcile_at: Option<Instant>,
 }
 impl Default for DeviceLedger {
     fn default() -> Self {
@@ -117,6 +121,8 @@ impl Default for DeviceLedger {
             releases: VecDeque::with_capacity(512),
             key_holders: [0; 256],
             button_holders: [0; 5],
+            desktop_holds: BTreeMap::new(),
+            desktop_reconcile_at: None,
         }
     }
 }
@@ -131,6 +137,85 @@ pub(crate) struct RemovedDevice {
     pub buttons: Vec<usize>,
 }
 impl DeviceLedger {
+    pub fn desktop_lost(&mut self) {
+        self.desktop_reconcile_at = None;
+        self.desktop_holds.clear();
+        // The OS sample is keyed by VK, not by physical device. Track only
+        // sole holders that were already present before input became unavailable.
+        for (&device, state) in &self.devices {
+            for &vk in &state.keys {
+                if self.key_holders[usize::from(vk)] == 1 {
+                    self.desktop_holds.insert(PhysicalInput::Key(vk), device);
+                }
+            }
+            for (index, &held) in state.buttons.iter().enumerate() {
+                if held && self.button_holders[index] == 1 {
+                    self.desktop_holds
+                        .insert(PhysicalInput::Button(index), device);
+                }
+            }
+        }
+    }
+
+    pub fn desktop_returned(&mut self, now: Instant) {
+        self.desktop_reconcile_at = Some(now + DESKTOP_RETURN_SETTLE);
+    }
+
+    pub fn desktop_settling(&self, now: Instant) -> bool {
+        self.desktop_reconcile_at.is_some_and(|at| now < at)
+    }
+
+    pub fn cancel_desktop_hold(&mut self, input: PhysicalInput) {
+        self.desktop_holds.remove(&input);
+    }
+
+    pub fn reconcile_desktop_holds(
+        &mut self,
+        physical: &mut LocalInputState,
+        now: Instant,
+        mut can_sample: impl FnMut() -> bool,
+        mut is_down: impl FnMut(u16) -> bool,
+    ) -> Reconciled {
+        let mut pruned = Reconciled::default();
+        if self.uncertain
+            || self.desktop_reconcile_at.is_none()
+            || self.desktop_settling(now)
+            || self.desktop_holds.is_empty()
+            || !can_sample()
+        {
+            return pruned;
+        }
+
+        let released: Vec<_> = self
+            .desktop_holds
+            .iter()
+            .filter_map(|(&input, &device)| {
+                (!physical.is_protected(input) && !is_down(input.vk())).then_some((input, device))
+            })
+            .collect();
+        // A transition during the read can make Windows return false UPs.
+        if !can_sample() {
+            return pruned;
+        }
+        self.desktop_holds.clear();
+        self.desktop_reconcile_at = None;
+        for (input, device) in released {
+            match input {
+                PhysicalInput::Key(vk) => {
+                    self.key(device, vk, false, false);
+                    physical.release_key(vk);
+                    pruned.keys += 1;
+                }
+                PhysicalInput::Button(index) => {
+                    self.mouse(device, &[(index, false)], false, false);
+                    physical.button(index, false);
+                    pruned.buttons += 1;
+                }
+            }
+        }
+        pruned
+    }
+
     fn release(&mut self, input: ReleasedInput, timestamp: u32, now: Instant) {
         if self.releases.iter().any(|(old, time, at)| {
             *old == input
@@ -181,6 +266,7 @@ impl DeviceLedger {
             self.uncertain = true;
             return;
         }
+        self.cancel_desktop_hold(PhysicalInput::Key(vk));
         if let Some(state) = self.state(device) {
             let changed = if down {
                 state.keys.insert(vk)
@@ -200,6 +286,9 @@ impl DeviceLedger {
     pub fn mouse(&mut self, device: usize, changed: &[(usize, bool)], motion: bool, sending: bool) {
         if motion {
             self.last_mouse = Some(device);
+        }
+        for &(button, _) in changed {
+            self.cancel_desktop_hold(PhysicalInput::Button(button));
         }
         if let Some(state) = self.state(device) {
             let mut differences = [0i8; 5];
@@ -258,10 +347,12 @@ impl DeviceLedger {
             || !state.keys.is_empty()
             || state.buttons.iter().any(|held| *held);
         for key in &state.keys {
+            self.cancel_desktop_hold(PhysicalInput::Key(*key));
             self.key_holders[usize::from(*key)] -= 1;
         }
         for (index, held) in state.buttons.iter().enumerate() {
             if *held {
+                self.cancel_desktop_hold(PhysicalInput::Button(index));
                 self.button_holders[index] -= 1;
             }
         }
@@ -288,6 +379,212 @@ impl DeviceLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_return_prunes_released_key_and_button_in_both_ledgers() {
+        let now = Instant::now();
+        let mut devices = DeviceLedger::default();
+        let mut physical = LocalInputState::default();
+        devices.key(1, 0xa2, true, false);
+        devices.mouse(2, &[(1, true)], false, false);
+        physical.raw_key_down(0xa2);
+        physical.button(1, true);
+        devices.desktop_lost();
+        devices.desktop_returned(now);
+
+        let mut sampled = Vec::new();
+        let pruned = devices.reconcile_desktop_holds(
+            &mut physical,
+            now + DESKTOP_RETURN_SETTLE,
+            || true,
+            |vk| {
+                sampled.push(vk);
+                false
+            },
+        );
+        assert_eq!(sampled, [0xa2, 2]);
+        assert_eq!(
+            pruned,
+            Reconciled {
+                keys: 1,
+                buttons: 1
+            }
+        );
+        assert!(!devices.any_held());
+        assert!(!physical.any_held());
+        assert!(!devices.remove(1, false).reset);
+        assert!(!devices.remove(2, false).reset);
+    }
+
+    #[test]
+    fn desktop_return_keeps_controls_that_are_down_until_real_release() {
+        let now = Instant::now();
+        let settled = now + DESKTOP_RETURN_SETTLE;
+        let mut devices = DeviceLedger::default();
+        let mut physical = LocalInputState::default();
+        devices.key(1, 0xa2, true, false);
+        devices.mouse(2, &[(0, true)], false, false);
+        devices.desktop_lost();
+        devices.desktop_returned(now);
+
+        let mut sampled = Vec::new();
+        assert_eq!(
+            devices.reconcile_desktop_holds(
+                &mut physical,
+                settled,
+                || true,
+                |vk| {
+                    sampled.push(vk);
+                    true
+                }
+            ),
+            Reconciled::default()
+        );
+        assert_eq!(sampled, [0xa2, 1]);
+        devices.reconcile_desktop_holds(
+            &mut physical,
+            settled + Duration::from_millis(100),
+            || true,
+            |_| panic!("already sampled this hold"),
+        );
+        assert!(devices.has_key(0xa2));
+        assert!(devices.has_button(0));
+        devices.key(1, 0xa2, false, false);
+        devices.mouse(2, &[(0, false)], false, false);
+        assert!(!devices.any_held());
+    }
+
+    #[test]
+    fn desktop_return_cannot_inherit_eligibility_on_fresh_holds() {
+        let now = Instant::now();
+        let mut devices = DeviceLedger::default();
+        let mut physical = LocalInputState::default();
+        devices.key(1, 0x41, true, false);
+        devices.mouse(2, &[(1, true)], false, false);
+        devices.desktop_lost();
+        devices.key(3, 0x42, true, false); // New press before return is detected.
+        devices.desktop_returned(now);
+        devices.key(1, 0x41, false, false);
+        devices.key(1, 0x41, true, false);
+        devices.mouse(2, &[(1, false), (1, true)], false, false);
+
+        devices.reconcile_desktop_holds(
+            &mut physical,
+            now + DESKTOP_RETURN_SETTLE,
+            || true,
+            |_| panic!("fresh hold must never be sampled"),
+        );
+        assert!(devices.has_key(0x41));
+        assert!(devices.has_key(0x42));
+        assert!(devices.has_button(1));
+    }
+
+    #[test]
+    fn desktop_return_does_not_sample_protected_or_shared_holds() {
+        let now = Instant::now();
+        let mut devices = DeviceLedger::default();
+        let mut physical = LocalInputState::default();
+        devices.key(1, 0xa2, true, false);
+        devices.mouse(2, &[(0, true)], false, false);
+        physical.raw_key_down(0xa2);
+        physical.protect_suppressed_key_down(0xa2);
+        physical.button(0, true);
+        physical.protect_suppressed_button_down(0);
+        for device in [1, 2] {
+            devices.key(device, 0x41, true, false);
+            devices.mouse(device, &[(1, true)], false, false);
+        }
+        devices.desktop_lost();
+        devices.desktop_returned(now);
+
+        assert_eq!(
+            devices.reconcile_desktop_holds(
+                &mut physical,
+                now + DESKTOP_RETURN_SETTLE,
+                || true,
+                |_| panic!("protected or ambiguous hold must never be sampled"),
+            ),
+            Reconciled::default()
+        );
+        assert!(devices.has_key(0xa2));
+        assert!(devices.has_key(0x41));
+        assert!(devices.has_button(0));
+        assert!(devices.has_button(1));
+        assert_eq!(physical.protected_key_count(), 1);
+        assert_eq!(physical.protected_button_count(), 1);
+    }
+
+    #[test]
+    fn desktop_return_requires_settle_and_available_local_input_for_the_whole_sample() {
+        let now = Instant::now();
+        let settled = now + DESKTOP_RETURN_SETTLE;
+        let mut devices = DeviceLedger::default();
+        let mut physical = LocalInputState::default();
+        devices.key(1, 0x41, true, false);
+        devices.mouse(2, &[(0, true)], false, false);
+        devices.desktop_lost();
+        devices.reconcile_desktop_holds(
+            &mut physical,
+            settled,
+            || true,
+            |_| panic!("desktop is away"),
+        );
+        devices.desktop_returned(now);
+        devices.reconcile_desktop_holds(
+            &mut physical,
+            settled - Duration::from_millis(1),
+            || true,
+            |_| panic!("desktop is settling"),
+        );
+        devices.reconcile_desktop_holds(
+            &mut physical,
+            settled,
+            || false,
+            |_| panic!("desktop unavailable or remote input active"),
+        );
+        let mut available = [true, false].into_iter();
+        assert_eq!(
+            devices.reconcile_desktop_holds(
+                &mut physical,
+                settled,
+                || available.next().unwrap(),
+                |_| false,
+            ),
+            Reconciled::default()
+        );
+        assert!(devices.has_key(0x41));
+        assert!(devices.has_button(0));
+        assert_eq!(
+            devices.reconcile_desktop_holds(&mut physical, settled, || true, |_| false),
+            Reconciled {
+                keys: 1,
+                buttons: 1
+            }
+        );
+    }
+
+    #[test]
+    fn desktop_return_does_not_recover_a_removed_devices_replacement() {
+        let now = Instant::now();
+        let mut devices = DeviceLedger::default();
+        let mut physical = LocalInputState::default();
+        devices.key(1, 0x41, true, false);
+        devices.mouse(1, &[(0, true)], false, false);
+        devices.desktop_lost();
+        assert!(devices.remove(1, false).reset);
+        devices.key(1, 0x41, true, false);
+        devices.mouse(1, &[(0, true)], false, false);
+        devices.desktop_returned(now);
+        devices.reconcile_desktop_holds(
+            &mut physical,
+            now + DESKTOP_RETURN_SETTLE,
+            || true,
+            |_| panic!("replacement device's holds must never be sampled"),
+        );
+        assert!(devices.has_key(0x41));
+        assert!(devices.has_button(0));
+    }
+
     #[test]
     fn hook_health_accepts_both_orders_and_idle_does_not_imply_removal() {
         let now = Instant::now();

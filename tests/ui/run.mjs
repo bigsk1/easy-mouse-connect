@@ -204,6 +204,10 @@ function installSyntheticNativeBridge({ failStatus = false } = {}) {
         return 'Synthetic firewall rule added.';
       }
       if (command === 'export_diagnostics') return 'C:\\SyntheticUiFixture\\Exports\\diagnostics.zip';
+      if (command === 'restart_for_local_input') {
+        if (!uiTest.allowRestart) throw 'Local input recovery is no longer needed.';
+        return;
+      }
       if (command === 'emergency_stop') {
         uiTest.status.settings.enabled = false; uiTest.status.enabled = false; uiTest.status.connected = false;
       }
@@ -402,11 +406,25 @@ async function runSyntheticNativeChecks(url) {
   assert.match(await page.locator('#input-recovery-hint').textContent(), /press and release/);
   await navigateToPage(page, 'Devices');
   assert.equal(await page.locator('#input-recovery-hint').isVisible(), true, 'Local release guidance must remain visible outside Diagnostics');
+  const restart = page.getByRole('button', { name: 'Restart app', exact: true });
+  await restart.click();
+  await page.getByText('Local input recovery is no longer needed.', { exact: true }).waitFor();
+  assert.equal(await restart.isEnabled(), true);
+  assert.equal(await page.evaluate(() =>
+    uiTest.calls.filter(({ command, args }) => command === 'restart_for_local_input' && args === undefined).length
+  ), 1);
+  await page.evaluate(() => { uiTest.allowRestart = true; });
+  await restart.click();
+  await page.waitForFunction(() =>
+    uiTest.calls.filter(({ command, args }) => command === 'restart_for_local_input' && args === undefined).length === 2
+  );
+  assert.equal(await restart.isEnabled(), false, 'An accepted restart must not be submitted again');
   await page.evaluate(() => {
     uiTest.status.input_diagnostics.held_input_recovery_required = false;
     uiTest.status.input_diagnostics.held_physical_keys = 0;
   });
   await page.locator('#input-recovery-hint').waitFor({ state: 'hidden' });
+  assert.equal(await restart.isVisible(), false);
   await navigateToPage(page, 'Security');
   await page.evaluate(() => { uiTest.status.input_diagnostics.held_input_recovery_required = true; });
   await page.locator('#input-recovery-hint').waitFor({ state: 'visible' });

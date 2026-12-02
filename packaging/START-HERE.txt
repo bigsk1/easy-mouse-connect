@@ -1,10 +1,11 @@
-EASY MOUSE CONNECT 0.4.1 - WINDOWS X64 PREVIEW
+EASY MOUSE CONNECT 0.4.3 - WINDOWS X64 PREVIEW
 
 Share a mouse and keyboard between two explicitly paired Windows PCs.
 Connections require encryption and a trusted device identity.
-Download matching installer/source/checksums from GitHub Releases. Install the
-same 0.4.1 build on BOTH PCs for the fixes. Versions 0.4.0/0.4.1 share EMC02;
-neither connects to 0.3.7. Existing identities and pairing are retained. Do not Forget device merely to update.
+Keep the installer, source ZIP and checksum manifest together. Install the
+same 0.4.3 preview on BOTH PCs. Versions 0.4.0 through 0.4.3 use EMC02.
+An upgrade from 0.3.7 requires updating both PCs. The update retains existing
+pairing.
 Source and support: https://github.com/bigsk1/easy-mouse-connect
 
 INSTALL AND OPEN
@@ -76,6 +77,15 @@ A protected held key/button can block crossing after a device or desktop
 switch. Release the actual control. If its UP was missed, press and release
 the affected modifier/button locally when prompted. The sender's pointer
 currently remains parked at its edge while routing remotely.
+
+When you return from Windows sign-in, the app waits for the normal desktop
+to settle before checking for key and mouse-button releases missed during
+sign-in. A control still held down continues to block crossing.
+
+If Input needs a local release stays visible after wake and everything is
+released, export a diagnostic ZIP from the affected PC, then click Restart app
+in the banner. The app reopens with your saved settings and pairing. Wait for
+the peer to reconnect and try crossing again.
 
 CLIPBOARD AND FILES
 Each feature starts OFF. Enable each desired permission on BOTH PCs in Sharing.
@@ -192,9 +202,8 @@ https://github.com/bigsk1/easy-mouse-connect/security/advisories/new
 UPDATE AND UNINSTALL
 Quit BOTH tray apps before installing an update, then use the same version
 on both PCs. Keep identity.dat and the existing pairing. Versions 0.2.0 through
-0.4.1 preserve the version-1 identity/settings format and established peer keys.
-Versions 0.4.0/0.4.1 use the same EMC02 wire format; 0.3.7 cannot connect.
-Use the same 0.4.1 build on both PCs for the clipboard/notification fixes.
+0.4.3 preserve the version-1 identity/settings format and established peer keys.
+Versions 0.4.0 through 0.4.3 use EMC02. Use the same 0.4.3 build on both PCs.
 Do not Forget device merely to upgrade.
 
 If saving settings fails, requested Stop/Pause and file/clipboard reductions

@@ -115,6 +115,31 @@ async fn reconnect(state: State<'_, Desktop>) -> CommandResult<()> {
         .map_err(|e| format!("{e:#}"))
 }
 #[tauri::command]
+async fn restart_for_local_input(app: AppHandle, state: State<'_, Desktop>) -> CommandResult<()> {
+    let engine = state.engine()?;
+    let status = engine.status();
+    let input = status.input_diagnostics;
+    if !status.native_input
+        || !status.settings.enabled
+        || !input.held_input_recovery_required
+        || input.sending
+        || input.receiving
+    {
+        return Err("Local input recovery is no longer needed.".into());
+    }
+    // Finish local shutdown and relaunch even if the WebView stops waiting.
+    tauri::async_runtime::spawn(async move {
+        engine
+            .prepare_restart()
+            .await
+            .map_err(|e| format!("{e:#}"))?;
+        app.request_restart();
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Could not restart Easy Mouse Connect: {e}"))?
+}
+#[tauri::command]
 fn emergency_stop(state: State<'_, Desktop>) -> CommandResult<()> {
     state
         .engine()?
@@ -378,6 +403,7 @@ fn main() {
             pair_device,
             forget_peer,
             reconnect,
+            restart_for_local_input,
             emergency_stop,
             send_file,
             respond_file,

@@ -45,7 +45,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="privacy-note"><svg><use href="#i-lock"/></svg><div><strong>Just your devices.</strong><span>Direct connection.<br>No account required.</span></div></div>
-        <div class="build-label"><span class="build-dot"></span><a id="project-link" href="https://github.com/bigsk1/easy-mouse-connect" target="_blank" rel="noopener noreferrer" title="Open Easy Mouse Connect on GitHub" aria-label="Windows Preview · Open project on GitHub">WINDOWS PREVIEW<svg aria-hidden="true"><use href="#i-external"/></svg></a><span>0.4.1</span></div>
+        <div class="build-label"><span class="build-dot"></span><a id="project-link" href="https://github.com/bigsk1/easy-mouse-connect" target="_blank" rel="noopener noreferrer" title="Open Easy Mouse Connect on GitHub" aria-label="Windows Preview · Open project on GitHub">WINDOWS PREVIEW<svg aria-hidden="true"><use href="#i-external"/></svg></a><span>0.4.2</span></div>
       </div>
     </aside>
     <div class="workspace">
@@ -55,7 +55,12 @@
       </header>
       <div class="tray-hint" id="tray-hint" hidden><svg><use href="#i-devices"/></svg><span>Closing this window keeps Easy Mouse Connect running in the system tray. Use the tray menu to pause or quit.</span><button class="icon-button" id="dismiss-tray-hint" aria-label="Dismiss tray hint"><svg><use href="#i-close"/></svg></button></div>
       <div class="preview-banner" id="preview-banner" hidden><svg><use href="#i-devices"/></svg><span><strong>Browser preview</strong> · Open the desktop app to pair devices and share input.</span></div>
-      <div class="tray-hint input-recovery-hint" id="input-recovery-hint" hidden role="status"><svg aria-hidden="true"><use href="#i-key"/></svg><span><strong>Input needs a local release.</strong> Release any keys or mouse buttons held on this PC before crossing again. After locking or switching devices, press and release a stuck modifier (Ctrl, Alt, Shift or Windows) or mouse button locally.</span><a href="#diagnostics">View Diagnostics</a></div>
+      <div class="tray-hint input-recovery-hint" id="input-recovery-hint" hidden>
+        <svg aria-hidden="true"><use href="#i-key"/></svg>
+        <span role="status"><strong>Input needs a local release.</strong> Release any keys or mouse buttons held on this PC before crossing again. After locking or switching devices, press and release a stuck modifier (Ctrl, Alt, Shift or Windows) or mouse button locally. If the banner stays up after everything is released, restart this app.</span>
+        <button class="button subtle small" id="restart-local-input" type="button">Restart app</button>
+        <a href="#diagnostics">View Diagnostics</a>
+      </div>
       <main id="main-content">
         <section class="page" id="page-devices" aria-labelledby="devices-heading">
           <div class="page-heading"><div><p class="eyebrow">ONE DESK. TWO DEVICES.</p><h1 id="devices-heading">Your desk, connected.</h1><p class="page-intro">One mouse and keyboard. A little less friction.</p></div><button class="button primary" data-open-pair><svg><use href="#i-plus"/></svg>Pair a device</button></div>

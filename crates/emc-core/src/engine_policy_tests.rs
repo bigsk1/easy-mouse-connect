@@ -77,6 +77,7 @@ impl PolicyFixture {
             dialing: AsyncMutex::new(()),
             bulk_dialing: Arc::new(AsyncMutex::new(())),
             stop,
+            listeners: watch::channel(()).0,
             address: "127.0.0.1:1".parse().unwrap(),
         }));
         Self {

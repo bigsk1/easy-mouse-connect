@@ -59,6 +59,9 @@ pub(super) struct Counters {
     pub stale_buttons_reconciled: AtomicU64,
     pub held_physical_keys: AtomicU64,
     pub held_physical_buttons: AtomicU64,
+    // Encode a snapshot as count + 1 so zero means no message was observed.
+    held_inputs_at_suspend: AtomicU64,
+    held_inputs_at_resume: AtomicU64,
     pub device_input_resets: AtomicU64,
     pub native_key_reclaims: AtomicU64,
     pub key_up_reclaims_ignored: AtomicU64,
@@ -77,6 +80,17 @@ pub(super) struct Counters {
 }
 
 impl Counters {
+    pub(super) fn record_suspend_holds(&self, count: usize) {
+        self.held_inputs_at_resume.store(0, Ordering::Relaxed);
+        self.held_inputs_at_suspend
+            .store(count as u64 + 1, Ordering::Relaxed);
+    }
+
+    pub(super) fn record_resume_holds(&self, count: usize) {
+        self.held_inputs_at_resume
+            .store(count as u64 + 1, Ordering::Relaxed);
+    }
+
     pub fn snapshot(&self, sending: bool) -> InputDiagnostics {
         macro_rules! count {
             ($field:ident) => {
@@ -141,6 +155,8 @@ impl Counters {
             stale_buttons_reconciled: count!(stale_buttons_reconciled),
             held_physical_keys: count!(held_physical_keys) as u32,
             held_physical_buttons: count!(held_physical_buttons) as u32,
+            held_inputs_at_suspend: count!(held_inputs_at_suspend).checked_sub(1),
+            held_inputs_at_resume: count!(held_inputs_at_resume).checked_sub(1),
             device_input_resets: count!(device_input_resets),
             native_key_reclaims: count!(native_key_reclaims),
             key_up_reclaims_ignored: count!(key_up_reclaims_ignored),
@@ -157,5 +173,29 @@ impl Counters {
             cursor_overlay_work_us: count!(cursor_overlay_work_us),
             cursor_overlay_failures: count!(cursor_overlay_failures),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn power_hold_counts_distinguish_no_message_from_no_holds() {
+        let stats = Counters::default();
+        let before_sleep = stats.snapshot(false);
+        assert_eq!(before_sleep.held_inputs_at_suspend, None);
+        assert_eq!(before_sleep.held_inputs_at_resume, None);
+
+        stats.record_suspend_holds(1);
+        stats.record_resume_holds(0);
+        let after_wake = stats.snapshot(false);
+        assert_eq!(after_wake.held_inputs_at_suspend, Some(1));
+        assert_eq!(after_wake.held_inputs_at_resume, Some(0));
+
+        stats.record_suspend_holds(0);
+        let next_sleep = stats.snapshot(false);
+        assert_eq!(next_sleep.held_inputs_at_suspend, Some(0));
+        assert_eq!(next_sleep.held_inputs_at_resume, None);
     }
 }
